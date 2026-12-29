@@ -8,6 +8,9 @@ COPY shared ./shared
 COPY api/package.json api/package-lock.json ./api/
 WORKDIR /app/api
 RUN npm ci
+# shared/plan.ts sits outside api/, so its imports (zod) can't be found by walking
+# up from /app/shared. Point esbuild at the API's node_modules.
+ENV NODE_PATH=/app/api/node_modules
 COPY api/ ./
 RUN npm run build
 RUN npm prune --omit=dev

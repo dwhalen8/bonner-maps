@@ -34,7 +34,17 @@ import {
 import { fetchConstraintOverlays, incompleteConstraintMessage, type ConstraintClip } from "./constraints";
 import {
   ackServerRev,
+  addFloorPlanStructure,
+  addLinePin,
   applyClaimedPlan,
+  bindStructureDrag,
+  cancelPinning,
+  hasFootprint,
+  nudgeSelected,
+  removeLinePin,
+  setAssumedErr,
+  squareSelectedToLot,
+  startPinning,
   canFinishDraw,
   clearAnonDraft,
   DEFAULT_EAVE_FT,
@@ -67,7 +77,9 @@ import {
   type PlanView,
   type SiteKind,
 } from "./siteplan";
-import { formatFeet } from "./geo";
+import { formatFt1 } from "./plane";
+import { averageGps, DEFAULT_ASSUMED_ERR_FT } from "./linefix";
+import { openTracer } from "./floorplan";
 import {
   deleteAttachment,
   downloadAttachmentsZip,
@@ -141,20 +153,70 @@ function renderDistances() {
   const rows = distanceSummary();
   const advisories = [...wellSepticAdvisory(), ...encroachmentAdvisory(site.constraints?.roads ?? null)];
   if (!rows.length && !advisories.length) {
-    list.innerHTML = "<li>Place a structure to measure setbacks to each lot line.</li>";
+    list.innerHTML = "<li>Drop a floor plan or place a structure to measure to each lot line.</li>";
     return;
   }
   for (const row of rows.slice(0, 8)) {
     const li = document.createElement("li");
-    const ok = row.toBldgFt + 0.5 >= site.lineFt;
-    li.textContent = `${row.side} line ${formatFeet(row.lotFt)} · ${formatFeet(row.toBldgFt)} to projection${ok ? "" : " — short of setback"}`;
-    if (!ok) li.classList.add("warn");
+    const note =
+      row.status === "over"
+        ? " — crosses the lot line"
+        : row.status === "short"
+          ? ` — short of the ${site.lineFt} ft setback`
+          : row.status === "tight"
+            ? ` — clears ${site.lineFt} ft, but by less than the line error`
+            : "";
+    li.textContent = `${row.side} line (${formatFt1(row.lotFt)}) · ${formatFt1(row.toBldgFt)} ± ${formatFt1(row.errFt)}${note}`;
+    if (row.status === "over" || row.status === "short") li.classList.add("warn");
+    else if (row.status === "tight") li.classList.add("tight");
     list.append(li);
   }
   for (const msg of advisories) {
     const li = document.createElement("li");
     li.textContent = msg;
     li.classList.add("warn");
+    list.append(li);
+  }
+}
+
+function renderLineFix() {
+  const fix = site.fix;
+  const pins = site.lineFix.pins;
+  const status = $("line-fix-status");
+  $("line-err-wrap").hidden = pins.length > 0;
+  $<HTMLInputElement>("line-err").value = String(site.lineFix.assumedErrFt ?? DEFAULT_ASSUMED_ERR_FT);
+  $("pin-start").hidden = site.pinStep !== null;
+  $("pin-gps").hidden = site.pinStep !== "actual";
+  $("pin-cancel").hidden = site.pinStep === null;
+  if (site.pinStep === "corner") {
+    status.textContent = "Tap the lot corner (yellow circles) that the pin you found marks.";
+  } else if (site.pinStep === "actual") {
+    status.textContent =
+      "Now say where that pin really is: stand on it and use GPS, or tap its true spot on the satellite image.";
+  } else if (!fix || !fix.corrected) {
+    status.textContent =
+      "Using county assessor lines as drawn. They can be off by many feet, and nothing here has checked them. Find a survey pin at a lot corner to tie the lines to the ground.";
+  } else {
+    const fit = pins.length > 1 ? ` Pins and county shape disagree by ${formatFt1(fix.rmsFt)}.` : " Add a second pin to fix rotation too.";
+    status.textContent = `Lines moved ${formatFt1(fix.shiftFt)} onto ${pins.length} pin${pins.length === 1 ? "" : "s"} · now ± ${formatFt1(fix.errFt)}.${fit}${fix.suspect ? " That is a big move — double-check which corner each pin belongs to." : ""}`;
+  }
+  const list = $("pin-list");
+  list.replaceChildren();
+  for (const pin of pins) {
+    const li = document.createElement("li");
+    const miss = fix?.residualFt[pin.id];
+    li.textContent = `${pin.source === "gps" ? "GPS" : "Map"} pin ± ${formatFt1(pin.accFt)}${pins.length > 1 && miss != null ? ` · misses fit by ${formatFt1(miss)}` : ""}`;
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "ghost pin-x";
+    x.textContent = "Remove";
+    x.addEventListener("click", () => {
+      if (!siteMap) return;
+      removeLinePin(siteMap, pin.id);
+      renderLineFix();
+      renderDistances();
+    });
+    li.append(x);
     list.append(li);
   }
 }
@@ -210,6 +272,11 @@ function syncSiteForm() {
   $<HTMLInputElement>("site-length").value = String(site.lengthFt);
   $<HTMLInputElement>("site-rot").value = String(site.rotationDeg);
   $<HTMLInputElement>("site-eave").value = String(site.eaveFt);
+  const traced = selected?.kind === "structure" && hasFootprint(selected);
+  $<HTMLInputElement>("site-width").disabled = traced;
+  $<HTMLInputElement>("site-length").disabled = traced;
+  $("struct-tools").hidden = selected?.kind !== "structure" || site.view !== "plan";
+  renderLineFix();
   syncViewToggle();
   syncUseAreaFields();
 }
@@ -553,6 +620,7 @@ function bindSitePlan(map: MapLibreMap) {
   const arm = (id: string, mode: SiteKind, prompt: string) => {
     $(id).addEventListener("click", () => {
       if (mode === "use_area" && site.view === "packet") applyView("plan");
+      if (site.pinStep) cancelPinning(map);
       setPlaceMode(map, mode);
       for (const btn of document.querySelectorAll(".btn-row .ghost")) {
         btn.classList.toggle("active", btn.id === id);
@@ -575,6 +643,93 @@ function bindSitePlan(map: MapLibreMap) {
   arm("place-leach", "leach", "Tap leach field vertices on the lot. Finish or double-tap to close.");
   arm("place-easement", "easement", "Tap easement vertices. Finish or double-tap to complete.");
   arm("place-use-area", "use_area", "Tap use-area vertices on the lot. Finish or double-tap to close.");
+
+  const afterEdit = () => {
+    syncSiteForm();
+    renderDistances();
+  };
+  bindStructureDrag(map, afterEdit);
+
+  const fpFile = $<HTMLInputElement>("fp-file");
+  $("fp-open").addEventListener("click", () => fpFile.click());
+  fpFile.addEventListener("change", async () => {
+    const file = fpFile.files?.[0];
+    fpFile.value = "";
+    if (!file || !site.active) return;
+    $("status").textContent = "Opening drawing…";
+    try {
+      const trace = await openTracer(file);
+      if (!trace) {
+        $("status").textContent = "Floor plan cancelled";
+        return;
+      }
+      if (site.view !== "plan") applyView("plan");
+      setPlaceMode(map, null);
+      clearPlaceButtons();
+      const feature = addFloorPlanStructure(map, trace);
+      afterEdit();
+      $("status").textContent = feature
+        ? `Floor plan on the lot · ${Math.round(trace.areaSqFt).toLocaleString()} sq ft · drag it into place`
+        : "Could not place the floor plan";
+    } catch (err) {
+      $("status").textContent = err instanceof Error ? err.message : "Could not open that file";
+    }
+  });
+
+  $("struct-square").addEventListener("click", () => {
+    if (squareSelectedToLot(map)) {
+      afterEdit();
+      $("status").textContent = `Squared to the nearest lot line · ${site.rotationDeg}°`;
+    }
+  });
+  const nudge = (east: number, north: number) => () => {
+    const step = Number($<HTMLSelectElement>("nudge-step").value) || 1;
+    if (nudgeSelected(map, east * step, north * step)) afterEdit();
+  };
+  $("nudge-w").addEventListener("click", nudge(-1, 0));
+  $("nudge-e").addEventListener("click", nudge(1, 0));
+  $("nudge-n").addEventListener("click", nudge(0, 1));
+  $("nudge-s").addEventListener("click", nudge(0, -1));
+  $("struct-delete").addEventListener("click", () => {
+    removeSelected();
+    refreshOverlays(map);
+    afterEdit();
+  });
+
+  $("line-err").addEventListener("change", (event) => {
+    const feet = Number((event.target as HTMLInputElement).value);
+    setAssumedErr(map, Number.isFinite(feet) && feet >= 0 ? feet : DEFAULT_ASSUMED_ERR_FT);
+    afterEdit();
+  });
+  $("pin-start").addEventListener("click", () => {
+    setPlaceMode(map, null);
+    clearPlaceButtons();
+    startPinning(map);
+    renderLineFix();
+    $("status").textContent = "Tap the lot corner your pin marks";
+  });
+  $("pin-cancel").addEventListener("click", () => {
+    cancelPinning(map);
+    renderLineFix();
+    $("status").textContent = "Pin cancelled";
+  });
+  $("pin-gps").addEventListener("click", async () => {
+    const btn = $<HTMLButtonElement>("pin-gps");
+    btn.disabled = true;
+    try {
+      const fix = await averageGps(20, (n, accFt) => {
+        $("status").textContent = `Hold still on the pin · ${n} GPS readings · ± ${formatFt1(accFt)}`;
+      });
+      if (site.pinStep !== "actual") return;
+      addLinePin(map, fix.position, "gps", fix.accFt);
+      afterEdit();
+      $("status").textContent = `Pin set by GPS · ± ${formatFt1(fix.accFt)}${fix.accFt > 6 ? " — phone GPS is coarse; a survey-grade receiver tightens this" : ""}`;
+    } catch (err) {
+      $("status").textContent = err instanceof Error ? err.message : "GPS failed";
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   $("finish-draw").addEventListener("click", () => {
     const kind = site.placeMode;
@@ -996,6 +1151,19 @@ async function boot() {
                   : placing === "front_door"
                     ? "Tap on the building edge (door must sit on the wall/eave)."
                     : "Stay on the lot";
+            return;
+          }
+          if (result === "pin-corner") {
+            renderLineFix();
+            $("status").textContent = "Corner chosen · use GPS on the pin, or tap its true spot";
+            return;
+          }
+          if (result === "pin-set") {
+            syncSiteForm();
+            renderDistances();
+            $("status").textContent = site.fix
+              ? `Lot lines moved ${formatFt1(site.fix.shiftFt)} · now ± ${formatFt1(site.fix.errFt)} · check building positions`
+              : "Pin set";
             return;
           }
           if (site.placeMode === "front_door") return;

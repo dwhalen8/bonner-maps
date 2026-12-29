@@ -4,7 +4,8 @@ import { featureCollection } from "@turf/helpers";
 import buffer from "@turf/buffer";
 import intersect from "@turf/intersect";
 import type { LayerClip } from "./constraints";
-import { asPolygon, formatFeet, minDistToParcelFt, pointInParcel } from "./geo";
+import { asPolygon, minDistToParcelFt, pointInParcel } from "./geo";
+import { formatFt1 } from "./plane";
 import {
   distanceSummary,
   drivewayMeetsRoad,
@@ -306,7 +307,7 @@ function fillTable(tbody: HTMLElement, compact: boolean) {
   if (!rows.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 5;
+    td.colSpan = 6;
     td.textContent = "Place a structure to measure envelope distances to every outer-ring lot line.";
     tr.append(td);
     tbody.append(tr);
@@ -314,12 +315,21 @@ function fillTable(tbody: HTMLElement, compact: boolean) {
   }
   for (const row of rows) {
     const tr = document.createElement("tr");
+    const flag =
+      row.status === "over"
+        ? " (crosses line)"
+        : row.status === "short"
+          ? " (short of setback)"
+          : row.status === "tight"
+            ? " (within ± of setback)"
+            : "";
     const cells = [
       row.structureLabel,
-      formatFeet(row.eaveFt),
+      formatFt1(row.eaveFt),
       `${row.side} line`,
-      formatFeet(row.lotFt),
-      formatFeet(row.toBldgFt),
+      formatFt1(row.lotFt),
+      `${formatFt1(row.toBldgFt)}${flag}`,
+      `± ${formatFt1(row.errFt)}`,
     ];
     for (const text of cells) {
       const td = document.createElement("td");
@@ -354,6 +364,25 @@ function fillList(ul: HTMLElement, items: PacketChecklistItem[]) {
   }
 }
 
+/** One sentence saying what the lot lines on this sheet are and how far to trust them. */
+export function lineBasisSentence(): string {
+  const fix = site.fix;
+  if (!fix) return "";
+  const pins = site.lineFix.pins;
+  if (!fix.corrected) {
+    return `Lot lines: Bonner County assessor parcel map, not adjusted to monuments. Line position assumed within ± ${formatFt1(fix.errFt)}; this is an assumption, not a measurement.`;
+  }
+  const gps = pins.filter((pin) => pin.source === "gps").length;
+  const how = [gps ? `${gps} by GPS` : "", pins.length - gps ? `${pins.length - gps} from aerial imagery` : ""]
+    .filter(Boolean)
+    .join(", ");
+  const fit =
+    pins.length > 1
+      ? ` Pins disagree with the county lot shape by ${formatFt1(fix.rmsFt)} RMS.`
+      : " One pin fixes position only; lot rotation is the county's.";
+  return `Lot lines: assessor parcel shape moved ${formatFt1(fix.shiftFt)} onto ${pins.length} owner-located corner monument${pins.length === 1 ? "" : "s"} (${how}).${fit} Line position ± ${formatFt1(fix.errFt)}. Not a survey.`;
+}
+
 /** Called from fillPrintBlock() in main.ts. window.print() remains the only site-plan PDF path. */
 export function renderPrintBlock(map: MapLibreMap, flags: PrintFlags) {
   const p = site.parcel;
@@ -385,6 +414,14 @@ export function renderPrintBlock(map: MapLibreMap, flags: PrintFlags) {
     tableNote.textContent = distanceSummary({ all: true }).length
       ? "Closest lot line per structure. Every outer-ring edge is on the checklist page."
       : "";
+  }
+
+  const basis = $("print-line-basis");
+  if (basis) {
+    const plans = site.features
+      .filter((f) => f.kind === "structure" && f.props.scaleBasis)
+      .map((f) => `${f.label}: ${f.props.scaleBasis}`);
+    basis.textContent = [lineBasisSentence(), ...plans].filter(Boolean).join(" ");
   }
 
   const advisories = $("print-advisories");

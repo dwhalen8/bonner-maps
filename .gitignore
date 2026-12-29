@@ -15,3 +15,4 @@ node_modules/
 api/node_modules/
 api/dist/
 api/data/
+public/ocr

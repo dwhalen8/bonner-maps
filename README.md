@@ -40,6 +40,29 @@ iOS only allows GPS in a home-screen web app or over HTTPS. If the blue dot is b
 - Offline pack: parcels, addresses, and USGS topo tiles for the whole county (satellite still needs cell)
 - **BLP site map:** select a parcel → **Make BLP site map** → place the proposed structure, well, and septic → print or save PDF
 
+### Drop a floor plan and measure
+
+In the site map, **Drop a floor plan on the lot** opens a PDF or image of the drawing:
+
+1. **Scale** — either let the drawing's own printed dimensions set it (below), or tap both ends of one dimensioned wall and type its length (`40`, `40.5`, `40' 6"`).
+2. **Outline** — tap the outside corners in order. *Square corners* keeps walls at right angles. Every traced wall is labelled with its length so it can be checked against the drawing.
+
+**Reading printed dimensions.** The app looks for dimension text such as `48'-0"` on the sheet. A PDF made from CAD or a drafting program carries that text, which is read exactly (about a second). A photo, a scan, or a PDF that is only a picture goes through OCR in the browser (`tesseract.js`, self-hosted under `public/ocr`, nothing uploaded; about 12 MB fetched the first time, then cached). Found dimensions are outlined on the drawing. Once the outline is closed, the largest printed dimensions that sit outside it and give the same scale on both axes are taken as the building's overall width and length, and the outline is sized to exactly those numbers. It refuses rather than guesses when it cannot do that:
+
+- room labels and window sizes inside the building are ignored (they fail the "outside the outline" and "both axes agree" tests);
+- if the two axes disagree by more than 3%, nothing is applied;
+- OCR text never sets the scale from a single dimension, since one misread digit would go unnoticed; a text-layer PDF may, and says so.
+
+The printed packet records how each plan's scale was set. `npm test` covers the dimension parser and matcher.
+
+The outline lands on the lot as a structure with the drawing under it. Drag it to move, drag the round handle to turn (it clicks in parallel to lot lines), or use **Square to lot line** and the nudge arrows. The eave field pushes the outline out with square corners to get the greatest projection.
+
+Distances are computed exactly in a local WGS84 plane (`src/plane.ts`): closest approach of the projection to each property line, shown to a tenth of a foot and drawn as dimension lines on the map and the print. `npm test` checks that math.
+
+**Property line accuracy.** A distance is only as good as the lot line it is measured to. County lines are assessor data. Each distance carries a ± band: an assumed figure (default 10 ft, editable) until the lines are tied to the ground. **I found a corner pin** ties a lot corner to a survey monument, by GPS while standing on it or by tapping it on the imagery. One pin shifts the lot; two or more also rotate it (never stretch). The band then comes from the pins' own accuracy and how well they agree with the county shape. Phone GPS is roughly ± 10–16 ft; a survey-grade receiver feeding the phone is what makes the band small. The print states which basis was used.
+
+The drawing image stays on the device (IndexedDB); the outline syncs with the plan.
+
 Bonner County Building Location Permits (BCRC 11-105) need a site plan showing the structure and distances from its greatest projections to every property line, plus environmental features. This draft map is a starting point for that drawing — **not a survey and not a filing**. Official application: [bonnercountyid.gov/building-location-permit](https://www.bonnercountyid.gov/building-location-permit).
 
 Constraint overlays (flood, wetlands, roads, ROW, NHD) are geometrically clipped to the parcel plus 300 ft. NWI is inventory, not a delineation. FEMA NFHL is not a floodplain development permit. The **wetland 40 ft** dashed overlay is advisory — **verify current BCRC 12-733 / Title 12 with Planning** at implement time (historical table used 40 ft). **Fire-district sign-off** is a county checklist item; do not treat in-app copy as a pause/resume status — **verify the current process on the county [Fire District Sign Off](https://www.bonnercountyid.gov/building-location-permit) page**.

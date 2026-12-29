@@ -293,6 +293,51 @@ dd { margin: 2px 0 0; }
 .measures { list-style: none; padding: 0; margin: 8px 0; font-size: 13px; }
 .measures li { padding: 3px 0; border-bottom: 1px solid var(--line); }
 .measures li.warn { color: #ffb4a6; }
+.measures li.tight { color: #ffd166; }
+.measures li .pin-x { float: right; width: auto; height: 24px; padding: 0 8px; }
+.sheet fieldset#line-fix { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sheet fieldset#line-fix legend { font-size: 13px; font-weight: 600; color: var(--ink); padding: 0; }
+.btn-row .primary.fp-open { width: 100%; height: 44px; }
+.btn-row select { height: 38px; border-radius: 8px; background: #0e1a14; color: var(--ink); border: 1px solid var(--line); padding: 0 6px; }
+
+.fp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: #0b1510;
+  color: var(--ink);
+}
+.fp-modal[hidden] { display: none; }
+.fp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(var(--safe-top, 0px) + 8px) 12px 8px;
+}
+.fp-head strong { flex: 1; }
+.fp-head .ghost, .fp-controls .ghost { width: auto; height: 36px; padding: 0 12px; }
+#fp-canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; cursor: crosshair; }
+.fp-foot { padding: 8px 12px calc(var(--safe-bottom) + 10px); }
+.fp-foot p { margin: 0 0 6px; font-size: 13px; line-height: 1.35; }
+#fp-readout { color: var(--gold); font-weight: 600; min-height: 1em; }
+.fp-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fp-controls[hidden] { display: none; }
+.fp-controls input[type="text"] {
+  flex: 1;
+  min-width: 140px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0e1a14;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.fp-controls .primary { width: auto; height: 40px; padding: 0 16px; margin-left: auto; }
+.fp-controls .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .north {
   position: absolute;
   left: 14px;

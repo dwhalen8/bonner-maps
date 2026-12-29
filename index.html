@@ -198,6 +198,29 @@
           <button id="place-use-area" type="button" class="ghost">Use area</button>
           <button id="finish-draw" type="button" class="ghost" disabled>Finish drawing</button>
         </div>
+        <div class="btn-row">
+          <button id="fp-open" type="button" class="primary fp-open">Drop a floor plan on the lot</button>
+          <input id="fp-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" hidden />
+        </div>
+        <div id="struct-tools" hidden>
+          <p class="hint">
+            Drag the building to move it. Drag the round handle to turn it; it clicks in
+            when a wall is parallel to a lot line.
+          </p>
+          <div class="btn-row">
+            <button id="struct-square" type="button" class="ghost">Square to lot line</button>
+            <button id="nudge-w" type="button" class="ghost" aria-label="Move west">←</button>
+            <button id="nudge-n" type="button" class="ghost" aria-label="Move north">↑</button>
+            <button id="nudge-s" type="button" class="ghost" aria-label="Move south">↓</button>
+            <button id="nudge-e" type="button" class="ghost" aria-label="Move east">→</button>
+            <select id="nudge-step" aria-label="Move step">
+              <option value="0.5">½ ft</option>
+              <option value="1" selected>1 ft</option>
+              <option value="5">5 ft</option>
+            </select>
+            <button id="struct-delete" type="button" class="ghost">Delete</button>
+          </div>
+        </div>
         <div id="use-area-fields" class="row" hidden>
           <label>Use class
             <select id="site-use-class">
@@ -215,9 +238,22 @@
         </div>
         <ul id="site-distances" class="measures"></ul>
         <p class="hint">
-          Distances are from greatest projections (eaves/decks), approximate from the
-          assessor map.
+          Measured from the greatest projection (outline plus eave) straight to each
+          property line. ± is how well the lot lines themselves are known.
         </p>
+        <fieldset id="line-fix">
+          <legend>Property line accuracy</legend>
+          <p class="hint" id="line-fix-status"></p>
+          <label id="line-err-wrap">Assume county lines are within ± (ft)
+            <input id="line-err" type="number" min="0" step="1" value="10" />
+          </label>
+          <div class="btn-row">
+            <button id="pin-start" type="button" class="ghost">I found a corner pin</button>
+            <button id="pin-gps" type="button" class="ghost" hidden>I’m standing on it · use GPS</button>
+            <button id="pin-cancel" type="button" class="ghost" hidden>Cancel</button>
+          </div>
+          <ul id="pin-list" class="measures"></ul>
+        </fieldset>
         <label>Notes
           <textarea id="site-notes" rows="2" placeholder="Driveway, shoreline, slope, wetlands, existing buildings…"></textarea>
         </label>
@@ -281,10 +317,12 @@
                 <th>Lot line</th>
                 <th>Line length</th>
                 <th>To projection</th>
+                <th>Line ±</th>
               </tr>
             </thead>
             <tbody id="print-measures"></tbody>
           </table>
+          <p id="print-line-basis"></p>
           <p id="print-advisories"></p>
           <p id="print-water"></p>
           <p id="print-notes"></p>
@@ -294,7 +332,8 @@
           </div>
           <p class="print-disclaimer">
             Assessor parcel map, not a land survey. Distances are from greatest
-            projections (eaves/decks) and are approximate. Architectural projections
+            projections (eaves/decks) to the lot lines as described above; the ±
+            column is the uncertainty of those lines. Architectural projections
             cannot enter the setback. Confirm setbacks, floodplain, shorelines, and
             wetlands with Bonner County Planning (208-265-1458) before construction.
             This is not the official BLP application. File at
@@ -323,12 +362,42 @@
                 <th>Lot line</th>
                 <th>Line length</th>
                 <th>To projection</th>
+                <th>Line ±</th>
               </tr>
             </thead>
             <tbody id="print-measures-all"></tbody>
           </table>
         </section>
       </aside>
+
+      <section id="fp-modal" class="fp-modal no-print" hidden>
+        <header class="fp-head">
+          <strong>Trace floor plan</strong>
+          <span id="fp-pages" hidden>
+            <button id="fp-prev" type="button" class="ghost">‹</button>
+            <span id="fp-page-label"></span>
+            <button id="fp-next" type="button" class="ghost">›</button>
+          </span>
+          <button id="fp-fit" type="button" class="ghost">Fit</button>
+          <button id="fp-close" type="button" class="ghost" aria-label="Cancel tracing">Cancel</button>
+        </header>
+        <canvas id="fp-canvas"></canvas>
+        <footer class="fp-foot">
+          <p id="fp-msg"></p>
+          <p id="fp-readout"></p>
+          <div id="fp-step-scale" class="fp-controls">
+            <input id="fp-len" type="text" inputmode="text" placeholder="Length, e.g. 40' 6&quot;" aria-label="Wall length" />
+            <button id="fp-auto" type="button" class="ghost" hidden>Use printed dimensions</button>
+            <button id="fp-set-scale" type="button" class="primary" disabled>Set scale</button>
+          </div>
+          <div id="fp-step-trace" class="fp-controls" hidden>
+            <label class="check"><input id="fp-square" type="checkbox" checked /> Square corners</label>
+            <button id="fp-undo" type="button" class="ghost">Undo</button>
+            <button id="fp-rescale" type="button" class="ghost">Redo scale</button>
+            <button id="fp-use" type="button" class="primary" disabled>Use this outline</button>
+          </div>
+        </footer>
+      </section>
 
       <aside id="sync-conflict" class="sheet conflict no-print" hidden>
         <p id="sync-conflict-msg">Newer copy on server — Keep mine / Take server</p>
