@@ -3,7 +3,7 @@ import "./style.css";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { DataMeta, ParcelProps } from "./types";
 import { LAND_LABELS } from "./types";
-import { logout, me, requestOtp, verifyOtp, type Me } from "./auth";
+import { authMode, logout, me, requestOtp, signInWithPassword, verifyOtp, type Me } from "./auth";
 import { toParcelSnapshot } from "@shared/plan";
 import {
   claimPlan,
@@ -1027,8 +1027,44 @@ function bindAuthChrome() {
   const sendBtn = $<HTMLButtonElement>("auth-send");
   const verifyBtn = $<HTMLButtonElement>("auth-verify");
   const linkWrap = $("auth-link-wrap");
+  const passwordInput = $<HTMLInputElement>("auth-password");
+  const passwordBtn = $<HTMLButtonElement>("auth-password-btn");
   const standalone = isStandalonePwa();
   if (!standalone) linkWrap.hidden = false;
+  let usePassword = false;
+
+  // Single-owner deployments sign in with a password instead of an emailed code.
+  void authMode().then((mode) => {
+    usePassword = mode.password;
+    if (!usePassword) return;
+    $("auth-password-wrap").hidden = false;
+    passwordBtn.hidden = false;
+    for (const id of ["auth-code-hint", "auth-send", "auth-code-wrap", "auth-verify"]) {
+      $(id).hidden = true;
+    }
+    linkWrap.hidden = true;
+  });
+
+  async function doPassword() {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (!email || !password) {
+      status.textContent = "Email and password required.";
+      return;
+    }
+    passwordBtn.disabled = true;
+    status.textContent = "Signing in…";
+    try {
+      await signInWithPassword(email, password);
+      passwordInput.value = "";
+      status.textContent = "";
+      await refreshSession();
+    } catch (err) {
+      status.textContent = err instanceof Error ? err.message : "Could not sign in.";
+    } finally {
+      passwordBtn.disabled = false;
+    }
+  }
 
   const includeLink = () =>
     !standalone && $<HTMLInputElement>("auth-include-link").checked;
@@ -1081,7 +1117,8 @@ function bindAuthChrome() {
 
   $("auth-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (codeInput.value.trim()) void doVerify();
+    if (usePassword) void doPassword();
+    else if (codeInput.value.trim()) void doVerify();
     else void sendCode();
   });
   sendBtn.addEventListener("click", () => void sendCode());
