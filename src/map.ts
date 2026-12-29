@@ -1,5 +1,5 @@
 import maplibregl from "maplibre-gl";
-import type { FeatureCollection } from "geojson";
+import type { FeatureCollection, MultiPolygon, Polygon } from "geojson";
 import type { ParcelProps } from "./types";
 import { COUNTY_BOUNDS, COUNTY_CENTER } from "./types";
 import {
@@ -348,15 +348,51 @@ export function queryParcelFeature(map: maplibregl.Map, point: maplibregl.PointL
   };
 }
 
-export function parcelFeatureByPin(map: maplibregl.Map, pin: string) {
-  const hit = map.querySourceFeatures("parcels", { filter: ["==", ["get", "pin"], pin] })[0];
-  if (!hit || (hit.geometry.type !== "Polygon" && hit.geometry.type !== "MultiPolygon")) {
-    return null;
+type ParcelHit = { properties: ParcelProps; geometry: Polygon | MultiPolygon };
+
+let parcelIndex: Promise<Map<string, ParcelHit>> | null = null;
+
+/**
+ * Whole parcel shapes keyed by PIN, read once from the source data.
+ * querySourceFeatures can't be used for geometry: it returns tile pieces, so a lot
+ * that crosses a tile edge comes back cut off along the tile line.
+ */
+function loadParcelIndex(map: maplibregl.Map): Promise<Map<string, ParcelHit>> {
+  if (parcelIndex) return parcelIndex;
+  const source = map.getSource("parcels") as maplibregl.GeoJSONSource | undefined;
+  if (!source) return Promise.reject(new Error("parcels source missing"));
+  parcelIndex = source.getData().then((data) => {
+    const index = new Map<string, ParcelHit>();
+    const features = (data as FeatureCollection).features ?? [];
+    for (const f of features) {
+      const pin = String(f.properties?.pin ?? "");
+      const g = f.geometry;
+      if (!pin || !g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) continue;
+      const prev = index.get(pin);
+      if (!prev) {
+        index.set(pin, { properties: f.properties as unknown as ParcelProps, geometry: g });
+        continue;
+      }
+      // Same PIN in more than one record: keep every part.
+      const parts = (x: Polygon | MultiPolygon) => (x.type === "Polygon" ? [x.coordinates] : x.coordinates);
+      prev.geometry = { type: "MultiPolygon", coordinates: [...parts(prev.geometry), ...parts(g)] };
+    }
+    return index;
+  });
+  parcelIndex.catch(() => {
+    parcelIndex = null;
+  });
+  return parcelIndex;
+}
+
+export async function parcelFeatureByPin(map: maplibregl.Map, pin: string): Promise<ParcelHit | null> {
+  try {
+    const hit = (await loadParcelIndex(map)).get(pin);
+    if (hit) return hit;
+  } catch (err) {
+    console.warn("parcel index unavailable", err);
   }
-  return {
-    properties: hit.properties as unknown as ParcelProps,
-    geometry: hit.geometry,
-  };
+  return null;
 }
 
 export function addLocationDot(map: maplibregl.Map) {

@@ -590,7 +590,10 @@ export function applyClaimedPlan(plan: StoredPlan) {
   site.lineFt = typeof doc.lineFt === "number" ? doc.lineFt : 25;
   site.accessory = Boolean(doc.accessory);
   site.features = Array.isArray(doc.features) ? doc.features.filter(isDraftFeature) : [];
-  if (doc.parcel?.geom) site.countyGeom = doc.parcel.geom as Polygon | MultiPolygon;
+  // Keep the live county shape when we have it: older saved snapshots could be a
+  // tile-clipped piece of the lot. The snapshot is only a fallback.
+  const haveLive = Boolean(site.countyGeom) && site.draftPin === doc.pin;
+  if (!haveLive && doc.parcel?.geom) site.countyGeom = doc.parcel.geom as Polygon | MultiPolygon;
   site.lineFix = normalizeLineFix(doc.lineFix);
   recomputeGeom();
   const lastStruct = [...site.features].reverse().find((f) => f.kind === "structure");
