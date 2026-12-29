@@ -406,9 +406,9 @@ async function claimCurrentParcel(map: MapLibreMap) {
     return;
   }
   const pin = site.parcel?.pin || $("parcel-pin").textContent || "";
-  const found = pin ? parcelFeatureByPin(map, pin) : null;
+  const found = pin ? await parcelFeatureByPin(map, pin) : null;
   if (!found) {
-    $("status").textContent = "Zoom in on the parcel, then try Claim this parcel again.";
+    $("status").textContent = "Parcel data not loaded yet. Try Claim this parcel again.";
     return;
   }
   const props = { ...found.properties, ...site.parcel };
@@ -511,11 +511,12 @@ function bindAttachments() {
 }
 
 function bindSitePlan(map: MapLibreMap) {
-  $("open-siteplan").addEventListener("click", () => {
+  $("open-siteplan").addEventListener("click", async () => {
     const pin = site.parcel?.pin || $("parcel-pin").textContent || "";
-    const found = pin ? parcelFeatureByPin(map, pin) : null;
+    $("status").textContent = "Loading parcel…";
+    const found = pin ? await parcelFeatureByPin(map, pin) : null;
     if (!found) {
-      $("status").textContent = "Zoom in on the parcel, then try Make BLP site map again.";
+      $("status").textContent = "Parcel data not loaded yet. Try Make BLP site map again.";
       return;
     }
     const props = { ...found.properties, ...site.parcel };
