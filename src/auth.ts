@@ -36,6 +36,22 @@ export async function verifyOtp(email: string, code: string): Promise<void> {
   await postAuth("/api/auth/otp/verify", { email, code });
 }
 
+export type AuthMode = { password: boolean; email: boolean };
+
+export async function authMode(): Promise<AuthMode> {
+  try {
+    const res = await fetch("/api/auth/mode", { credentials: "include" });
+    if (res.ok) return (await res.json()) as AuthMode;
+  } catch {
+    /* API down: fall back to the email-code form */
+  }
+  return { password: false, email: true };
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  await postAuth("/api/auth/password", { email, password });
+}
+
 export async function me(): Promise<Me | null> {
   try {
     const res = await fetch("/api/me", { credentials: "include" });

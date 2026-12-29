@@ -23,6 +23,14 @@ const OtpRequestBody = z.object({
   includeLink: z.boolean().optional(),
 });
 
+const PasswordBody = z.object({
+  email: z.string(),
+  password: z.string().max(1024),
+});
+
+const PASSWORD_IP_LIMIT = 10;
+const MIN_OWNER_PASSWORD = 12;
+
 const OtpVerifyBody = z.object({
   email: z.string(),
   code: z.string(),
@@ -54,12 +62,24 @@ function smtpFromEnv(): SmtpEnv | null {
   };
 }
 
+/** Single-owner sign-in: one email + password from the environment, no mail needed. */
+function ownerFromEnv(): { email: string; password: string } | null {
+  const email = normalizeEmail(process.env.OWNER_EMAIL ?? "");
+  const password = process.env.OWNER_PASSWORD ?? "";
+  if (!email || !password) return null;
+  return { email, password };
+}
+
 export function assertMailerForProduction(): void {
   if (process.env.NODE_ENV !== "production") return;
-  if (!smtpFromEnv()) {
+  const owner = ownerFromEnv();
+  if (!smtpFromEnv() && !owner) {
     throw new Error(
-      "SMTP_HOST and SMTP_FROM are required when NODE_ENV=production",
+      "Set OWNER_EMAIL + OWNER_PASSWORD (password sign-in) or SMTP_HOST + SMTP_FROM (email codes) when NODE_ENV=production",
     );
+  }
+  if (owner && owner.password.length < MIN_OWNER_PASSWORD) {
+    throw new Error(`OWNER_PASSWORD must be at least ${MIN_OWNER_PASSWORD} characters`);
   }
   if (!appOrigin().startsWith("https:")) {
     throw new Error(
@@ -602,6 +622,32 @@ export function userFromRequest(db: Db, c: Context): SessionUser | null {
 }
 
 export function mountAuth(api: Hono, db: Db): void {
+  api.get("/auth/mode", (c) =>
+    c.json({ password: Boolean(ownerFromEnv()), email: Boolean(smtpFromEnv()) }),
+  );
+
+  api.post("/auth/password", async (c) => {
+    const owner = ownerFromEnv();
+    if (!owner) return fail(c, 400, "Password sign-in is not set up", "bad_request");
+    const parsed = PasswordBody.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, "Invalid request", "bad_request");
+    const ipKey = `ip:${clientIp(c)}`;
+    const hourAgo = new Date(Date.now() - HOUR_MS).toISOString();
+    if (countEvents(db, "password_fail", ipKey, hourAgo) >= PASSWORD_IP_LIMIT) {
+      return fail(c, 429, "Too many attempts. Try again later.", "rate_limited");
+    }
+    const email = normalizeEmail(parsed.data.email);
+    // Compare hashes so length and content don't leak through timing.
+    const passOk = timingSafeEqual(sha256(parsed.data.password), sha256(owner.password));
+    if (!passOk || email !== owner.email) {
+      recordEvent(db, "password_fail", ipKey);
+      metrics.login_fail_total += 1;
+      return fail(c, 401, "Wrong email or password", "invalid_password");
+    }
+    setSessionCookie(c, establishSession(db, owner.email, c.req.header("user-agent")));
+    return c.body(null, 204);
+  });
+
   api.post("/auth/otp", async (c) => {
     const json = await readJson(c);
     const parsed = OtpRequestBody.safeParse(json);

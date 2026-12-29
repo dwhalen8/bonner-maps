@@ -90,10 +90,11 @@ In Dokploy:
 5. Add a domain → enable HTTPS / Let’s Encrypt.
 6. Env on the Compose **api** service (Dokploy UI, not git):
    - `APP_ORIGIN=https://your-domain` (full origin; production requires `https:`)
-   - SMTP for OTP (required when `NODE_ENV=production` on the **API** container only):
-     `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
-   - Hostinger SMTP from this VPS is **unverified**. Pick a mailbox or a transactional relay before production sign-in.
-7. Deploy. The **web** image still serves `/` if SMTP is missing; only the API process refuses to boot.
+   - Sign-in (the **API** container needs one of these when `NODE_ENV=production`):
+     - **Password, single owner (no mail server):** `OWNER_EMAIL`, `OWNER_PASSWORD` (12+ characters).
+       The sign-in box then asks for email + password. Wrong attempts are limited to 10 per hour per IP.
+     - **Email codes:** `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+7. Deploy. The **web** image still serves `/` if neither is set; only the API process refuses to boot.
 
 Named volumes:
 

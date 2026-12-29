@@ -44,15 +44,19 @@
       <aside id="auth-panel" class="sheet auth no-print" hidden>
         <button id="close-auth" class="icon-x" aria-label="Close sign in">×</button>
         <h2>Sign in</h2>
-        <p class="hint">
+        <p class="hint" id="auth-code-hint">
           Request the code from the same place you will type it (home-screen app vs Safari).
         </p>
         <form id="auth-form">
           <label>Email
             <input id="auth-email" type="email" autocomplete="username" inputmode="email" required />
           </label>
+          <label id="auth-password-wrap" hidden>Password
+            <input id="auth-password" type="password" autocomplete="current-password" />
+          </label>
+          <button id="auth-password-btn" class="primary" type="submit" hidden>Sign in</button>
           <button id="auth-send" class="primary" type="button">Send code</button>
-          <label>Code
+          <label id="auth-code-wrap">Code
             <input
               id="auth-code"
               type="text"

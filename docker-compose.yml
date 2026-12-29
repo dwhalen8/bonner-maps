@@ -24,6 +24,10 @@ services:
       # Production (NODE_ENV=production in the image) requires https APP_ORIGIN.
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost}
       PLANNING_ENABLED: ${PLANNING_ENABLED:-1}
+      # Single-owner sign-in (no mail server needed). Password: 12+ characters.
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-}
+      # Or email codes, if you have a mail server:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
