@@ -4,9 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-ocr.mjs",
     "dev": "vite --host",
+    "prebuild": "node scripts/copy-ocr.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
+    "test": "node --experimental-strip-types scripts/test-plane.mjs && node --experimental-strip-types scripts/test-dimmatch.mjs",
     "data": "node scripts/fetch-parcels.mjs && node scripts/build-tiles.mjs",
     "data:fetch": "node scripts/fetch-parcels.mjs",
     "data:tiles": "node scripts/build-tiles.mjs",
@@ -14,6 +17,7 @@
     "docker:run": "docker run --rm -p 8080:80 bonner-bounds"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "@turf/bbox": "^7.4.0",
     "@turf/bbox-clip": "^7.4.0",
     "@turf/boolean-point-in-polygon": "^7.4.0",
@@ -26,6 +30,8 @@
     "@turf/nearest-point-on-line": "^7.4.0",
     "@turf/polygon-to-line": "^7.4.0",
     "maplibre-gl": "^5.7.1",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

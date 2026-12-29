@@ -20,12 +20,23 @@ export default defineConfig({
       filename: "sw.js",
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,json,geojson,webmanifest}"],
+        // OCR engine is ~12 MB and only needed when someone opens a photographed plan.
+        globIgnores: ["ocr/**"],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
           {
             urlPattern: /\/api\//,
             handler: "NetworkOnly",
+          },
+          {
+            urlPattern: /\/ocr\//,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "bonner-ocr",
+              expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
           },
           {
             urlPattern: /\/data\//,

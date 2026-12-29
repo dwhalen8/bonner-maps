@@ -117,6 +117,12 @@ export const PlanFeatureSchema = z.object({
     lengthFt: z.number().optional(),
     rotationDeg: z.number().optional(),
     eaveFt: z.number().optional(),
+    /** Traced outline in feet, east/north of the anchor point at rotation 0. Open ring. */
+    footprintFt: z.array(z.array(z.number()).length(2)).min(3).max(400).optional(),
+    /** Floor-plan image corners (TL, TR, BR, BL) in the same local feet. Image stays on-device. */
+    /** How the floor-plan scale was set, for the printed packet. */
+    scaleBasis: z.string().max(400).optional(),
+    imgQuadFt: z.array(z.array(z.number()).length(2)).length(4).optional(),
     useClass: UseAreaClassSchema.optional(),
     source: z.enum(["user", "county", "fema", "nwi", "nhd"]).optional(),
     notes: z.string().optional(),
@@ -166,6 +172,25 @@ export const PacketChecklistItemSchema = z.object({
 });
 export type PacketChecklistItem = z.infer<typeof PacketChecklistItemSchema>;
 
+export const LinePinSchema = z.object({
+  id: z.string(),
+  /** County-map position of the lot corner this monument marks. */
+  corner: PositionSchema,
+  /** Where the monument actually is. */
+  actual: PositionSchema,
+  source: z.enum(["gps", "map"]),
+  /** One-sigma-ish horizontal accuracy of `actual`, feet. */
+  accFt: z.number(),
+});
+export type LinePin = z.infer<typeof LinePinSchema>;
+
+export const LineFixSchema = z.object({
+  pins: z.array(LinePinSchema).max(40),
+  /** Assumed error of uncorrected county lines, feet. */
+  assumedErrFt: z.number().optional(),
+});
+export type LineFix = z.infer<typeof LineFixSchema>;
+
 export const PlanDocSchema = z.object({
   version: z.literal(PLAN_DOC_VERSION),
   pin: z.string(),
@@ -182,6 +207,7 @@ export const PlanDocSchema = z.object({
   features: z.array(PlanFeatureSchema),
   constraints: ConstraintClipSchema.nullable(),
   checklist: z.array(PacketChecklistItemSchema),
+  lineFix: LineFixSchema.optional(),
   clientEditedAt: z.string().optional(),
 });
 export type PlanDoc = z.infer<typeof PlanDocSchema>;

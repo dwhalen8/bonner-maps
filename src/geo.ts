@@ -1,5 +1,5 @@
 import { point, polygon, lineString } from "@turf/helpers";
-import distance from "@turf/distance";
+import { feetBetweenLngLat } from "./plane";
 import length from "@turf/length";
 import centroid from "@turf/centroid";
 import bbox from "@turf/bbox";
@@ -21,7 +21,7 @@ export function outerRings(geom: Polygon | MultiPolygon): Ring[] {
 }
 
 export function feetBetween(a: Position, b: Position) {
-  return distance(point(a), point(b), { units: "feet" });
+  return feetBetweenLngLat(a, b);
 }
 
 export function ringLengthFt(ring: Ring) {
