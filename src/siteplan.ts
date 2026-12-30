@@ -1542,6 +1542,71 @@ function handlePosition(feature: PlanFeature): Position | null {
 }
 
 const floorUrls = new Map<string, string>();
+/** Where each drawing is shown on the lot: cropped to the building, in local feet. */
+const floorQuads = new Map<string, XY[]>();
+
+/** Feet of drawing kept around the traced walls when the eave is unknown. */
+const FLOOR_CROP_PAD_FT = DEFAULT_EAVE_FT;
+
+/**
+ * Crop a floor-plan picture to its traced building. The full sheet (margins, title
+ * block, dimension strings) drawn at true scale reads as a building far bigger than
+ * the outline, so only the part around the footprint goes on the map.
+ */
+async function cropFloorImage(
+  blob: Blob,
+  quadFt: number[][],
+  footprintFt: number[][] | undefined,
+  padFt = FLOOR_CROP_PAD_FT,
+): Promise<{ blob: Blob; quad: XY[] }> {
+  const full: XY[] = quadFt.map((p) => [p[0], p[1]] as XY);
+  if (!footprintFt || footprintFt.length < 3 || typeof createImageBitmap !== "function") {
+    return { blob, quad: full };
+  }
+  // quad is TL, TR, BR, BL, square to the outline: x grows east, y grows north.
+  const qx0 = full[0][0], qx1 = full[1][0], qyTop = full[0][1], qyBot = full[3][1];
+  const xs = footprintFt.map((p) => p[0]);
+  const ys = footprintFt.map((p) => p[1]);
+  const bx0 = Math.max(qx0, Math.min(...xs) - padFt);
+  const bx1 = Math.min(qx1, Math.max(...xs) + padFt);
+  const byTop = Math.min(qyTop, Math.max(...ys) + padFt);
+  const byBot = Math.max(qyBot, Math.min(...ys) - padFt);
+  if (!(bx1 > bx0 && byTop > byBot && qx1 > qx0 && qyTop > qyBot)) return { blob, quad: full };
+  try {
+    const bmp = await createImageBitmap(blob);
+    const imgW = bmp.width, imgH = bmp.height;
+    const fx = (x: number) => ((x - qx0) / (qx1 - qx0)) * imgW;
+    const fy = (y: number) => ((qyTop - y) / (qyTop - qyBot)) * imgH;
+    const sx = Math.floor(fx(bx0)), sy = Math.floor(fy(byTop));
+    const sw = Math.max(1, Math.ceil(fx(bx1)) - sx), sh = Math.max(1, Math.ceil(fy(byBot)) - sy);
+    const canvas = document.createElement("canvas");
+    canvas.width = sw;
+    canvas.height = sh;
+    canvas.getContext("2d")?.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
+    bmp.close();
+    const out = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
+    if (!out) return { blob, quad: full };
+    // Map the whole-pixel crop back to feet so the picture stays exactly under the outline.
+    const ftX = (px: number) => qx0 + (px / imgW) * (qx1 - qx0);
+    const ftY = (py: number) => qyTop - (py / imgH) * (qyTop - qyBot);
+    const x0 = ftX(sx), x1 = ftX(sx + sw), yT = ftY(sy), yB = ftY(sy + sh);
+    if (![x0, x1, yT, yB].every(Number.isFinite)) return { blob, quad: full };
+    return { blob: out, quad: [[x0, yT], [x1, yT], [x1, yB], [x0, yB]] };
+  } catch {
+    return { blob, quad: full };
+  }
+}
+
+async function showFloorImage(id: string, blob: Blob, feature: PlanFeature | undefined) {
+  const quad = feature?.props.imgQuadFt;
+  if (!quad) return;
+  // Keep the drawing inside the eave line: nothing on the map reads bigger than the building.
+  const cropped = await cropFloorImage(blob, quad, feature?.props.footprintFt, feature ? structureEaveFt(feature) : undefined);
+  const old = floorUrls.get(id);
+  floorUrls.set(id, URL.createObjectURL(cropped.blob));
+  floorQuads.set(id, cropped.quad);
+  if (old) URL.revokeObjectURL(old);
+}
 const floorPending = new Set<string>();
 const floorOnMap = new Set<string>();
 
@@ -1554,7 +1619,7 @@ export function syncFloorImages(map: MapLibreMap) {
   const want = new Map<string, [number, number][]>();
   if (site.active && site.view === "plan") {
     for (const feature of site.features) {
-      const quad = feature.props.imgQuadFt;
+      const quad = floorQuads.get(feature.id) ?? feature.props.imgQuadFt;
       const center = featureCenter(feature);
       if (feature.kind !== "structure" || !quad || quad.length !== 4 || !center) continue;
       const plane = makePlane(center);
@@ -1579,9 +1644,10 @@ export function syncFloorImages(map: MapLibreMap) {
       void loadFloorImage(id).then((blob) => {
         // Leave the id in `floorPending` when there is no picture so it is not re-read every frame.
         if (!blob) return;
-        floorUrls.set(id, URL.createObjectURL(blob));
-        floorPending.delete(id);
-        syncFloorImages(map);
+        void showFloorImage(id, blob, site.features.find((f) => f.id === id)).then(() => {
+          floorPending.delete(id);
+          syncFloorImages(map);
+        });
       });
       continue;
     }
@@ -2002,7 +2068,6 @@ export function addFloorPlanStructure(map: MapLibreMap, trace: TraceResult): Pla
       source: "user",
     },
   };
-  floorUrls.set(id, URL.createObjectURL(trace.image));
   void saveFloorImage(id, trace.image);
   site.features.push(feature);
   site.selectedId = id;
@@ -2010,6 +2075,7 @@ export function addFloorPlanStructure(map: MapLibreMap, trace: TraceResult): Pla
   site.placeMode = null;
   schedulePersist();
   refreshOverlays(map);
+  void showFloorImage(id, trace.image, feature).then(() => refreshOverlays(map));
   return feature;
 }
 
